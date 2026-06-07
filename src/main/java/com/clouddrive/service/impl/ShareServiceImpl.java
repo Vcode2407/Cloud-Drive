@@ -1,5 +1,6 @@
 package com.clouddrive.service.impl;
 
+import com.clouddrive.audit.AuditService;
 import com.clouddrive.config.CloudDriveProperties;
 import com.clouddrive.domain.entity.FileMetadata;
 import com.clouddrive.domain.entity.Share;
@@ -38,6 +39,7 @@ public class ShareServiceImpl implements ShareService {
     private final StorageService storageService;
     private final CloudDriveProperties properties;
     private final CloudDriveMapper mapper;
+    private final AuditService auditService;
 
     @Override
     @Transactional
@@ -73,6 +75,7 @@ public class ShareServiceImpl implements ShareService {
                 .publicLink(request.publicLink())
                 .expiryDate(expiryDate)
                 .build());
+        auditService.shareCreated(actor, share);
         return mapper.toShareResponse(share);
     }
 

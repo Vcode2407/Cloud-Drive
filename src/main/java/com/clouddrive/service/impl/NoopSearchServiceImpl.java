@@ -33,6 +33,11 @@ public class NoopSearchServiceImpl implements SearchService {
     }
 
     @Override
+    public void removeById(UUID fileId) {
+        // Local startup profile does not require an Elasticsearch server.
+    }
+
+    @Override
     public Page<FileMetadata> search(UUID ownerId, String query, String contentType, String ownerEmail, Pageable pageable) {
         List<FileMetadata> matches = fileMetadataRepository.findAll().stream()
                 .filter(file -> file.getOwner().getId().equals(ownerId))

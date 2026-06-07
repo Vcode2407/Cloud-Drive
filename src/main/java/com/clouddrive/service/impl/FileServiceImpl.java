@@ -1,5 +1,6 @@
 package com.clouddrive.service.impl;
 
+import com.clouddrive.audit.AuditService;
 import com.clouddrive.config.CloudDriveProperties;
 import com.clouddrive.domain.entity.FileMetadata;
 import com.clouddrive.domain.entity.FileVersion;
@@ -15,11 +16,17 @@ import com.clouddrive.dto.file.RenameFileRequest;
 import com.clouddrive.dto.file.SearchResponse;
 import com.clouddrive.dto.upload.InitiateUploadRequest;
 import com.clouddrive.dto.upload.InitiateUploadResponse;
+import com.clouddrive.dto.upload.PresignedUploadRequest;
+import com.clouddrive.dto.upload.PresignedUploadResponse;
 import com.clouddrive.dto.upload.UploadPartResponse;
 import com.clouddrive.dto.upload.UploadProgressResponse;
 import com.clouddrive.exception.BadRequestException;
 import com.clouddrive.exception.ForbiddenException;
 import com.clouddrive.exception.ResourceNotFoundException;
+import com.clouddrive.event.CloudDriveEventPublisher;
+import com.clouddrive.event.model.SearchIndexEvent;
+import com.clouddrive.event.model.SearchIndexOperation;
+import com.clouddrive.event.model.UploadCompletedEvent;
 import com.clouddrive.mapper.CloudDriveMapper;
 import com.clouddrive.repository.FileMetadataRepository;
 import com.clouddrive.repository.FileVersionRepository;
@@ -31,11 +38,14 @@ import com.clouddrive.service.FileService;
 import com.clouddrive.service.HashService;
 import com.clouddrive.service.SearchService;
 import com.clouddrive.storage.StorageService;
+import io.micrometer.core.annotation.Timed;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
@@ -51,6 +61,8 @@ import org.springframework.web.multipart.MultipartFile;
 @RequiredArgsConstructor
 public class FileServiceImpl implements FileService {
 
+    private static final String PRESIGNED_PUT_UPLOAD_ID = "PRESIGNED_PUT";
+
     private final FileMetadataRepository fileMetadataRepository;
     private final FileVersionRepository fileVersionRepository;
     private final FolderRepository folderRepository;
@@ -62,9 +74,12 @@ public class FileServiceImpl implements FileService {
     private final SearchService searchService;
     private final CloudDriveMapper mapper;
     private final CloudDriveProperties properties;
+    private final CloudDriveEventPublisher eventPublisher;
+    private final AuditService auditService;
 
     @Override
     @Transactional
+    @Timed(value = "clouddrive.upload.latency", extraTags = {"mode", "direct"})
     public FileResponse upload(UUID ownerId, MultipartFile file, UUID folderId) {
         validateMultipartFile(file);
         User owner = findUser(ownerId);
@@ -90,12 +105,14 @@ public class FileServiceImpl implements FileService {
                 .build());
         saveVersion(saved);
         searchService.index(saved);
+        publishUploadCompleted(saved, "direct");
         return mapper.toFileResponse(saved);
     }
 
     @Override
     @Transactional
     @CacheEvict(cacheNames = {"fileMetadata", "fileContent"}, allEntries = true)
+    @Timed(value = "clouddrive.upload.latency", extraTags = {"mode", "version"})
     public FileResponse uploadNewVersion(UUID ownerId, UUID fileId, MultipartFile file) {
         validateMultipartFile(file);
         FileMetadata metadata = findWritableFile(ownerId, fileId);
@@ -116,7 +133,93 @@ public class FileServiceImpl implements FileService {
         FileMetadata saved = fileMetadataRepository.save(metadata);
         saveVersion(saved);
         searchService.index(saved);
+        publishUploadCompleted(saved, "version");
         return mapper.toFileResponse(saved);
+    }
+
+    @Override
+    @Transactional
+    @Timed(value = "clouddrive.upload.latency", extraTags = {"mode", "presigned-init"})
+    public PresignedUploadResponse initiatePresignedUpload(UUID ownerId, PresignedUploadRequest request) {
+        validateSize(request.totalSize());
+        validateContentType(request.contentType());
+        String fileName = cleanFileName(request.fileName());
+        User owner = findUser(ownerId);
+        Folder folder = resolveFolder(ownerId, request.folderId());
+        String s3Key = newObjectKey(ownerId, fileName);
+        Duration ttl = presignedUploadTtl(request.expiresInSeconds());
+        Instant expiresAt = Instant.now().plus(ttl);
+
+        UploadSession session = uploadSessionRepository.save(UploadSession.builder()
+                .owner(owner)
+                .folder(folder)
+                .fileName(fileName)
+                .contentType(request.contentType())
+                .totalSize(request.totalSize())
+                .uploadedBytes(0)
+                .s3Key(s3Key)
+                .s3UploadId(PRESIGNED_PUT_UPLOAD_ID)
+                .checksumSha256(request.checksumSha256().toLowerCase())
+                .status(UploadStatus.INITIATED)
+                .build());
+
+        return new PresignedUploadResponse(
+                session.getId(),
+                session.getS3Key(),
+                storageService.createPresignedPutUrl(s3Key, request.contentType(), ttl),
+                "PUT",
+                Map.of("Content-Type", request.contentType()),
+                expiresAt
+        );
+    }
+
+    @Override
+    @Transactional
+    @CacheEvict(cacheNames = {"fileMetadata", "fileContent"}, allEntries = true)
+    @Timed(value = "clouddrive.upload.latency", extraTags = {"mode", "presigned-complete"})
+    public FileResponse completePresignedUpload(UUID ownerId, UUID uploadSessionId) {
+        UploadSession session = findUploadSession(ownerId, uploadSessionId);
+        if (!PRESIGNED_PUT_UPLOAD_ID.equals(session.getS3UploadId())) {
+            throw new BadRequestException("Upload session was not created for presigned upload");
+        }
+        if (session.getStatus() == UploadStatus.COMPLETED) {
+            throw new BadRequestException("Upload session is already completed");
+        }
+
+        long storedSize = storedObjectSize(session.getS3Key());
+        if (storedSize != session.getTotalSize()) {
+            session.setStatus(UploadStatus.FAILED);
+            uploadSessionRepository.save(session);
+            throw new BadRequestException("Uploaded object size does not match declared total size");
+        }
+
+        String hash = hashStoredObject(session.getS3Key());
+        if (!hash.equals(session.getChecksumSha256())) {
+            storageService.deleteObject(session.getS3Key());
+            session.setStatus(UploadStatus.FAILED);
+            uploadSessionRepository.save(session);
+            throw new BadRequestException("Upload checksum does not match uploaded content");
+        }
+        String s3Key = dedupeMultipartObject(hash, session.getS3Key());
+
+        FileMetadata file = fileMetadataRepository.save(FileMetadata.builder()
+                .name(session.getFileName())
+                .owner(session.getOwner())
+                .folder(session.getFolder())
+                .s3Key(s3Key)
+                .fileSize(session.getTotalSize())
+                .hash(hash)
+                .contentType(session.getContentType())
+                .uploadStatus(UploadStatus.COMPLETED)
+                .version(1)
+                .build());
+        saveVersion(file);
+        session.setUploadedBytes(session.getTotalSize());
+        session.setStatus(UploadStatus.COMPLETED);
+        uploadSessionRepository.save(session);
+        searchService.index(file);
+        publishUploadCompleted(file, "presigned");
+        return mapper.toFileResponse(file);
     }
 
     @Override
@@ -143,6 +246,7 @@ public class FileServiceImpl implements FileService {
         file.setName(request.name().trim());
         FileMetadata saved = fileMetadataRepository.save(file);
         searchService.index(saved);
+        publishSearchIndex(saved, SearchIndexOperation.INDEX);
         return mapper.toFileResponse(saved);
     }
 
@@ -154,6 +258,7 @@ public class FileServiceImpl implements FileService {
         file.setFolder(resolveFolder(ownerId, request.folderId()));
         FileMetadata saved = fileMetadataRepository.save(file);
         searchService.index(saved);
+        publishSearchIndex(saved, SearchIndexOperation.INDEX);
         return mapper.toFileResponse(saved);
     }
 
@@ -166,6 +271,7 @@ public class FileServiceImpl implements FileService {
         file.setDeletedAt(Instant.now());
         fileMetadataRepository.save(file);
         searchService.remove(file);
+        publishSearchIndex(file, SearchIndexOperation.DELETE);
     }
 
     @Override
@@ -179,6 +285,7 @@ public class FileServiceImpl implements FileService {
         file.setDeletedAt(null);
         FileMetadata saved = fileMetadataRepository.save(file);
         searchService.index(saved);
+        publishSearchIndex(saved, SearchIndexOperation.INDEX);
         return mapper.toFileResponse(saved);
     }
 
@@ -195,6 +302,7 @@ public class FileServiceImpl implements FileService {
         fileVersionRepository.deleteByFileId(fileId);
         fileMetadataRepository.delete(file);
         searchService.remove(file);
+        publishSearchIndex(file, SearchIndexOperation.DELETE);
 
         if (lastReference) {
             storageService.deleteObject(file.getS3Key());
@@ -226,11 +334,13 @@ public class FileServiceImpl implements FileService {
         FileMetadata saved = fileMetadataRepository.save(file);
         saveVersion(saved);
         searchService.index(saved);
+        publishUploadCompleted(saved, "version-restore");
         return mapper.toFileResponse(saved);
     }
 
     @Override
     @Transactional(readOnly = true)
+    @Timed(value = "clouddrive.search.latency")
     public SearchResponse search(UUID ownerId, String query, String contentType, String ownerEmail, Pageable pageable) {
         Page<FileMetadata> page = searchService.search(ownerId, query, contentType, ownerEmail, pageable);
         return new SearchResponse(
@@ -244,6 +354,7 @@ public class FileServiceImpl implements FileService {
 
     @Override
     @Transactional
+    @Timed(value = "clouddrive.upload.latency", extraTags = {"mode", "resumable-init"})
     public InitiateUploadResponse initiateResumableUpload(UUID ownerId, InitiateUploadRequest request) {
         validateSize(request.totalSize());
         validateContentType(request.contentType());
@@ -306,6 +417,7 @@ public class FileServiceImpl implements FileService {
     @Override
     @Transactional(noRollbackFor = BadRequestException.class)
     @CacheEvict(cacheNames = {"fileMetadata", "fileContent"}, allEntries = true)
+    @Timed(value = "clouddrive.upload.latency", extraTags = {"mode", "resumable-complete"})
     public FileResponse completeResumableUpload(UUID ownerId, UUID uploadSessionId) {
         UploadSession session = findUploadSession(ownerId, uploadSessionId);
         if (session.getPartEtags().isEmpty()) {
@@ -341,6 +453,7 @@ public class FileServiceImpl implements FileService {
         session.setStatus(UploadStatus.COMPLETED);
         uploadSessionRepository.save(session);
         searchService.index(file);
+        publishUploadCompleted(file, "resumable");
         return mapper.toFileResponse(file);
     }
 
@@ -463,6 +576,14 @@ public class FileServiceImpl implements FileService {
         }
     }
 
+    private long storedObjectSize(String s3Key) {
+        try {
+            return storageService.objectSize(s3Key);
+        } catch (RuntimeException ex) {
+            throw new BadRequestException("Presigned object is not available in storage");
+        }
+    }
+
     private String uploadPartToStorage(UploadSession session, int partNumber, MultipartFile chunk) {
         try {
             return storageService.uploadPart(
@@ -496,6 +617,15 @@ public class FileServiceImpl implements FileService {
         return "users/%s/%s/%s-%s".formatted(ownerId, LocalDate.now(), UUID.randomUUID(), cleanFileName(fileName));
     }
 
+    private Duration presignedUploadTtl(Integer requestedSeconds) {
+        Duration ttl = requestedSeconds == null
+                ? properties.presignedUpload().defaultTtl()
+                : Duration.ofSeconds(requestedSeconds);
+        return ttl.compareTo(properties.presignedUpload().maxTtl()) > 0
+                ? properties.presignedUpload().maxTtl()
+                : ttl;
+    }
+
     private void saveVersion(FileMetadata file) {
         fileVersionRepository.save(FileVersion.builder()
                 .file(file)
@@ -505,6 +635,27 @@ public class FileServiceImpl implements FileService {
                 .hash(file.getHash())
                 .contentType(file.getContentType())
                 .build());
+    }
+
+    private void publishUploadCompleted(FileMetadata file, String uploadMode) {
+        eventPublisher.publishUploadCompleted(new UploadCompletedEvent(
+                file.getId(),
+                file.getOwner().getId(),
+                file.getS3Key(),
+                file.getName(),
+                file.getContentType(),
+                file.getFileSize(),
+                file.getHash(),
+                file.getVersion(),
+                uploadMode,
+                Instant.now()
+        ));
+        publishSearchIndex(file, SearchIndexOperation.INDEX);
+        auditService.uploadCompleted(file.getOwner(), file, uploadMode);
+    }
+
+    private void publishSearchIndex(FileMetadata file, SearchIndexOperation operation) {
+        eventPublisher.publishSearchIndex(new SearchIndexEvent(file.getId(), operation, Instant.now()));
     }
 
     private double progress(long uploadedBytes, long totalSize) {

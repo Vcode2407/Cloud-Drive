@@ -8,6 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.clouddrive.audit.AuditService;
 import com.clouddrive.config.CloudDriveProperties;
 import com.clouddrive.domain.entity.FileMetadata;
 import com.clouddrive.domain.entity.FileVersion;
@@ -15,6 +16,7 @@ import com.clouddrive.domain.entity.UploadSession;
 import com.clouddrive.domain.entity.User;
 import com.clouddrive.domain.enums.Role;
 import com.clouddrive.domain.enums.UploadStatus;
+import com.clouddrive.event.CloudDriveEventPublisher;
 import com.clouddrive.mapper.CloudDriveMapper;
 import com.clouddrive.repository.FileMetadataRepository;
 import com.clouddrive.repository.FileVersionRepository;
@@ -66,6 +68,12 @@ class FileServiceImplTest {
     @Mock
     private SearchService searchService;
 
+    @Mock
+    private CloudDriveEventPublisher eventPublisher;
+
+    @Mock
+    private AuditService auditService;
+
     private FileServiceImpl fileService;
     private UUID ownerId;
     private User owner;
@@ -82,9 +90,20 @@ class FileServiceImplTest {
 
         CloudDriveProperties properties = new CloudDriveProperties(
                 new CloudDriveProperties.Security("V1Q3NVRuTW9kbF9EZXZfU2VjcmV0X0tleV9DaGFuZ2VfTWVfSW5fUHJvZHVjdGlvbg==", Duration.ofMinutes(15), Duration.ofDays(7)),
-                new CloudDriveProperties.Storage("bucket", "us-east-1", "", false),
+                new CloudDriveProperties.Storage("bucket", "us-east-1", "", "", false),
                 new CloudDriveProperties.Upload(10_000_000, List.of("text/plain")),
-                new CloudDriveProperties.Sharing(Duration.ofDays(7))
+                new CloudDriveProperties.Sharing(Duration.ofDays(7)),
+                new CloudDriveProperties.PresignedUpload(Duration.ofMinutes(15), Duration.ofHours(1)),
+                new CloudDriveProperties.RateLimit(true, 600, Duration.ofMinutes(1), 1200, Duration.ofMinutes(1)),
+                new CloudDriveProperties.Events(
+                        "clouddrive.events",
+                        "clouddrive.upload.completed",
+                        "upload.completed",
+                        "clouddrive.search.index",
+                        "search.index",
+                        "clouddrive.audit",
+                        "audit"
+                )
         );
 
         fileService = new FileServiceImpl(
@@ -98,7 +117,9 @@ class FileServiceImplTest {
                 new HashService(),
                 searchService,
                 new CloudDriveMapper(),
-                properties
+                properties,
+                eventPublisher,
+                auditService
         );
     }
 

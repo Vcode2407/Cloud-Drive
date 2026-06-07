@@ -2,6 +2,8 @@ package com.clouddrive.storage;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
+import java.time.Duration;
 import java.util.Map;
 
 public interface StorageService {
@@ -13,6 +15,10 @@ public interface StorageService {
     InputStream getObjectStream(String key);
 
     void deleteObject(String key);
+
+    long objectSize(String key);
+
+    URI createPresignedPutUrl(String key, String contentType, Duration expiresIn);
 
     String initiateMultipartUpload(String key, String contentType);
 

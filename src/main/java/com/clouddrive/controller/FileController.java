@@ -8,6 +8,8 @@ import com.clouddrive.dto.file.RenameFileRequest;
 import com.clouddrive.dto.file.SearchResponse;
 import com.clouddrive.dto.upload.InitiateUploadRequest;
 import com.clouddrive.dto.upload.InitiateUploadResponse;
+import com.clouddrive.dto.upload.PresignedUploadRequest;
+import com.clouddrive.dto.upload.PresignedUploadResponse;
 import com.clouddrive.dto.upload.UploadPartResponse;
 import com.clouddrive.dto.upload.UploadProgressResponse;
 import com.clouddrive.security.AppUserPrincipal;
@@ -136,6 +138,23 @@ public class FileController {
             @RequestPart("file") MultipartFile file
     ) {
         return fileService.uploadNewVersion(principal.getId(), id, file);
+    }
+
+    @PostMapping("/uploads/presigned")
+    @ResponseStatus(HttpStatus.CREATED)
+    public PresignedUploadResponse initiatePresignedUpload(
+            @AuthenticationPrincipal AppUserPrincipal principal,
+            @Valid @RequestBody PresignedUploadRequest request
+    ) {
+        return fileService.initiatePresignedUpload(principal.getId(), request);
+    }
+
+    @PostMapping("/uploads/presigned/{uploadSessionId}/complete")
+    public FileResponse completePresignedUpload(
+            @AuthenticationPrincipal AppUserPrincipal principal,
+            @PathVariable UUID uploadSessionId
+    ) {
+        return fileService.completePresignedUpload(principal.getId(), uploadSessionId);
     }
 
     @GetMapping("/{id}/versions")

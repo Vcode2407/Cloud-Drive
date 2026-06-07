@@ -8,6 +8,8 @@ import com.clouddrive.dto.file.RenameFileRequest;
 import com.clouddrive.dto.file.SearchResponse;
 import com.clouddrive.dto.upload.InitiateUploadRequest;
 import com.clouddrive.dto.upload.InitiateUploadResponse;
+import com.clouddrive.dto.upload.PresignedUploadRequest;
+import com.clouddrive.dto.upload.PresignedUploadResponse;
 import com.clouddrive.dto.upload.UploadPartResponse;
 import com.clouddrive.dto.upload.UploadProgressResponse;
 import java.util.List;
@@ -20,6 +22,10 @@ public interface FileService {
     FileResponse upload(UUID ownerId, MultipartFile file, UUID folderId);
 
     FileResponse uploadNewVersion(UUID ownerId, UUID fileId, MultipartFile file);
+
+    PresignedUploadResponse initiatePresignedUpload(UUID ownerId, PresignedUploadRequest request);
+
+    FileResponse completePresignedUpload(UUID ownerId, UUID uploadSessionId);
 
     FileResponse getMetadata(UUID userId, UUID fileId);
 

@@ -3,6 +3,7 @@ package com.clouddrive.service;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
+import com.clouddrive.audit.AuditService;
 import com.clouddrive.config.CloudDriveProperties;
 import com.clouddrive.domain.entity.FileMetadata;
 import com.clouddrive.domain.entity.User;
@@ -41,15 +42,29 @@ class ShareServiceImplTest {
     @Mock
     private StorageService storageService;
 
+    @Mock
+    private AuditService auditService;
+
     private ShareServiceImpl shareService;
 
     @BeforeEach
     void setUp() {
         CloudDriveProperties properties = new CloudDriveProperties(
                 new CloudDriveProperties.Security("V1Q3NVRuTW9kbF9EZXZfU2VjcmV0X0tleV9DaGFuZ2VfTWVfSW5fUHJvZHVjdGlvbg==", Duration.ofMinutes(15), Duration.ofDays(7)),
-                new CloudDriveProperties.Storage("bucket", "us-east-1", "", false),
+                new CloudDriveProperties.Storage("bucket", "us-east-1", "", "", false),
                 new CloudDriveProperties.Upload(10_000_000, List.of("text/plain")),
-                new CloudDriveProperties.Sharing(Duration.ofDays(7))
+                new CloudDriveProperties.Sharing(Duration.ofDays(7)),
+                new CloudDriveProperties.PresignedUpload(Duration.ofMinutes(15), Duration.ofHours(1)),
+                new CloudDriveProperties.RateLimit(true, 600, Duration.ofMinutes(1), 1200, Duration.ofMinutes(1)),
+                new CloudDriveProperties.Events(
+                        "clouddrive.events",
+                        "clouddrive.upload.completed",
+                        "upload.completed",
+                        "clouddrive.search.index",
+                        "search.index",
+                        "clouddrive.audit",
+                        "audit"
+                )
         );
         shareService = new ShareServiceImpl(
                 shareRepository,
@@ -57,7 +72,8 @@ class ShareServiceImplTest {
                 userRepository,
                 storageService,
                 properties,
-                new CloudDriveMapper()
+                new CloudDriveMapper(),
+                auditService
         );
     }
 

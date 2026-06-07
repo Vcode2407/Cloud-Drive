@@ -1,5 +1,6 @@
 package com.clouddrive.service.impl;
 
+import com.clouddrive.audit.AuditService;
 import com.clouddrive.domain.entity.RefreshToken;
 import com.clouddrive.domain.entity.User;
 import com.clouddrive.domain.enums.Role;
@@ -33,6 +34,7 @@ public class AuthServiceImpl implements AuthService {
     private final JwtService jwtService;
     private final RefreshTokenService refreshTokenService;
     private final CloudDriveMapper mapper;
+    private final AuditService auditService;
 
     @Override
     @Transactional
@@ -47,6 +49,7 @@ public class AuthServiceImpl implements AuthService {
                 .role(Role.USER)
                 .build());
 
+        auditService.registrationSucceeded(user);
         return tokenResponse(user, refreshTokenService.create(user));
     }
 
@@ -59,11 +62,13 @@ public class AuthServiceImpl implements AuthService {
                     request.password()
             ));
         } catch (BadCredentialsException ex) {
+            auditService.loginFailed(request.email());
             throw new UnauthorizedException("Invalid email or password");
         }
 
         User user = userRepository.findByEmailIgnoreCase(request.email())
                 .orElseThrow(() -> new UnauthorizedException("Invalid email or password"));
+        auditService.loginSucceeded(user);
         return tokenResponse(user, refreshTokenService.create(user));
     }
 
@@ -71,6 +76,7 @@ public class AuthServiceImpl implements AuthService {
     @Transactional(noRollbackFor = UnauthorizedException.class)
     public AuthResponse refresh(RefreshTokenRequest request) {
         RefreshToken rotated = refreshTokenService.rotate(request.refreshToken());
+        auditService.refreshSucceeded(rotated.getUser());
         return tokenResponse(rotated.getUser(), rotated);
     }
 

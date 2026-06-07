@@ -17,6 +17,10 @@ spring:
         enabled: false
   elasticsearch:
     uris: http://localhost:9200
+  rabbitmq:
+    listener:
+      simple:
+        auto-startup: false
 
 management:
   health:
@@ -29,3 +33,5 @@ cloud-drive:
   storage:
     bucket: clouddrive-local
     region: us-east-1
+  rate-limit:
+    enabled: false

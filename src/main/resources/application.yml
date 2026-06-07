@@ -49,6 +49,11 @@ management:
       probes:
         enabled: true
       show-details: when_authorized
+  metrics:
+    distribution:
+      percentiles-histogram:
+        clouddrive.upload.latency: true
+        clouddrive.search.latency: true
 
 springdoc:
   api-docs:
@@ -71,6 +76,7 @@ cloud-drive:
     bucket: ${AWS_S3_BUCKET:clouddrive-dev}
     region: ${AWS_REGION:us-east-1}
     endpoint: ${AWS_S3_ENDPOINT:}
+    public-endpoint: ${AWS_S3_PUBLIC_ENDPOINT:${AWS_S3_ENDPOINT:}}
     path-style-access: ${AWS_S3_PATH_STYLE_ACCESS:false}
   upload:
     max-file-size: ${UPLOAD_MAX_FILE_SIZE_BYTES:104857600}
@@ -84,3 +90,20 @@ cloud-drive:
       - application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
   sharing:
     public-link-ttl: ${PUBLIC_LINK_TTL:7d}
+  presigned-upload:
+    default-ttl: ${PRESIGNED_UPLOAD_DEFAULT_TTL:15m}
+    max-ttl: ${PRESIGNED_UPLOAD_MAX_TTL:1h}
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    user-capacity: ${RATE_LIMIT_USER_CAPACITY:600}
+    user-window: ${RATE_LIMIT_USER_WINDOW:1m}
+    ip-capacity: ${RATE_LIMIT_IP_CAPACITY:1200}
+    ip-window: ${RATE_LIMIT_IP_WINDOW:1m}
+  events:
+    exchange: ${CLOUDDRIVE_EVENTS_EXCHANGE:clouddrive.events}
+    upload-completed-queue: ${CLOUDDRIVE_UPLOAD_COMPLETED_QUEUE:clouddrive.upload.completed}
+    upload-completed-routing-key: ${CLOUDDRIVE_UPLOAD_COMPLETED_ROUTING_KEY:upload.completed}
+    search-index-queue: ${CLOUDDRIVE_SEARCH_INDEX_QUEUE:clouddrive.search.index}
+    search-index-routing-key: ${CLOUDDRIVE_SEARCH_INDEX_ROUTING_KEY:search.index}
+    audit-queue: ${CLOUDDRIVE_AUDIT_QUEUE:clouddrive.audit}
+    audit-routing-key: ${CLOUDDRIVE_AUDIT_ROUTING_KEY:audit}

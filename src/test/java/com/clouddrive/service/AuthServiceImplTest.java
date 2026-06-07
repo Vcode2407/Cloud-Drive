@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.clouddrive.audit.AuditService;
 import com.clouddrive.domain.entity.RefreshToken;
 import com.clouddrive.domain.entity.User;
 import com.clouddrive.domain.enums.Role;
@@ -43,6 +44,9 @@ class AuthServiceImplTest {
     @Mock
     private RefreshTokenService refreshTokenService;
 
+    @Mock
+    private AuditService auditService;
+
     private AuthServiceImpl authService;
 
     @BeforeEach
@@ -53,7 +57,8 @@ class AuthServiceImplTest {
                 authenticationManager,
                 jwtService,
                 refreshTokenService,
-                new CloudDriveMapper()
+                new CloudDriveMapper(),
+                auditService
         );
     }
 

@@ -5,8 +5,10 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.Map;
@@ -45,6 +47,16 @@ public class LocalStorageService implements StorageService {
     @Override
     public void deleteObject(String key) {
         objects.remove(key);
+    }
+
+    @Override
+    public long objectSize(String key) {
+        return getObject(key).length;
+    }
+
+    @Override
+    public URI createPresignedPutUrl(String key, String contentType, Duration expiresIn) {
+        return URI.create("local://presigned-upload/" + key);
     }
 
     @Override

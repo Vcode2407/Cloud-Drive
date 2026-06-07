@@ -59,10 +59,15 @@ public class SearchServiceImpl implements SearchService {
 
     @Override
     public void remove(FileMetadata file) {
+        removeById(file.getId());
+    }
+
+    @Override
+    public void removeById(UUID fileId) {
         try {
-            fileSearchRepository.deleteById(file.getId().toString());
+            fileSearchRepository.deleteById(fileId.toString());
         } catch (RuntimeException ex) {
-            log.warn("Unable to remove file {} from Elasticsearch", file.getId(), ex);
+            log.warn("Unable to remove file {} from Elasticsearch", fileId, ex);
         }
     }
 

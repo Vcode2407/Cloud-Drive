@@ -30,7 +30,7 @@ public class CacheConfig {
         ObjectMapper cacheMapper = objectMapper.copy()
                 .activateDefaultTyping(
                         typeValidator,
-                        ObjectMapper.DefaultTyping.NON_FINAL,
+                        ObjectMapper.DefaultTyping.EVERYTHING,
                         JsonTypeInfo.As.PROPERTY
                 );
         GenericJackson2JsonRedisSerializer serializer = new GenericJackson2JsonRedisSerializer(cacheMapper);

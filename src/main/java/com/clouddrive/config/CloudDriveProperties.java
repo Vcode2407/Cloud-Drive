@@ -14,7 +14,10 @@ public record CloudDriveProperties(
         Security security,
         Storage storage,
         Upload upload,
-        Sharing sharing
+        Sharing sharing,
+        PresignedUpload presignedUpload,
+        RateLimit rateLimit,
+        Events events
 ) {
     public record Security(
             @NotBlank String jwtSecret,
@@ -27,6 +30,7 @@ public record CloudDriveProperties(
             @NotBlank String bucket,
             @NotBlank String region,
             String endpoint,
+            String publicEndpoint,
             boolean pathStyleAccess
     ) {
     }
@@ -41,5 +45,31 @@ public record CloudDriveProperties(
     }
 
     public record Sharing(Duration publicLinkTtl) {
+    }
+
+    public record PresignedUpload(
+            Duration defaultTtl,
+            Duration maxTtl
+    ) {
+    }
+
+    public record RateLimit(
+            boolean enabled,
+            @Positive int userCapacity,
+            Duration userWindow,
+            @Positive int ipCapacity,
+            Duration ipWindow
+    ) {
+    }
+
+    public record Events(
+            @NotBlank String exchange,
+            @NotBlank String uploadCompletedQueue,
+            @NotBlank String uploadCompletedRoutingKey,
+            @NotBlank String searchIndexQueue,
+            @NotBlank String searchIndexRoutingKey,
+            @NotBlank String auditQueue,
+            @NotBlank String auditRoutingKey
+    ) {
     }
 }

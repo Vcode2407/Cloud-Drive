@@ -3,6 +3,8 @@ package com.clouddrive.storage;
 import com.clouddrive.config.CloudDriveProperties;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
+import java.time.Duration;
 import java.util.Comparator;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -19,8 +21,11 @@ import software.amazon.awssdk.services.s3.model.CreateMultipartUploadRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.UploadPartRequest;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 
 @Service
 @Profile("!local")
@@ -28,6 +33,7 @@ import software.amazon.awssdk.services.s3.model.UploadPartRequest;
 public class S3StorageService implements StorageService {
 
     private final S3Client s3Client;
+    private final S3Presigner s3Presigner;
     private final CloudDriveProperties properties;
 
     @Override
@@ -64,6 +70,29 @@ public class S3StorageService implements StorageService {
                 .bucket(properties.storage().bucket())
                 .key(key)
                 .build());
+    }
+
+    @Override
+    public long objectSize(String key) {
+        return s3Client.headObject(HeadObjectRequest.builder()
+                        .bucket(properties.storage().bucket())
+                        .key(key)
+                        .build())
+                .contentLength();
+    }
+
+    @Override
+    public URI createPresignedPutUrl(String key, String contentType, Duration expiresIn) {
+        PutObjectRequest objectRequest = PutObjectRequest.builder()
+                .bucket(properties.storage().bucket())
+                .key(key)
+                .contentType(contentType)
+                .build();
+        PutObjectPresignRequest presignRequest = PutObjectPresignRequest.builder()
+                .signatureDuration(expiresIn)
+                .putObjectRequest(objectRequest)
+                .build();
+        return URI.create(s3Presigner.presignPutObject(presignRequest).url().toString());
     }
 
     @Override

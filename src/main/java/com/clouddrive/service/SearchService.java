@@ -11,5 +11,7 @@ public interface SearchService {
 
     void remove(FileMetadata file);
 
+    void removeById(UUID fileId);
+
     Page<FileMetadata> search(UUID ownerId, String query, String contentType, String ownerEmail, Pageable pageable);
 }
