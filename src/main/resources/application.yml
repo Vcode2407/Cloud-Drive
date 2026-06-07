@@ -1,0 +1,86 @@
+server:
+  port: ${SERVER_PORT:8080}
+  servlet:
+    context-path: /
+
+spring:
+  application:
+    name: CloudDrive
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/clouddrive}
+    username: ${SPRING_DATASOURCE_USERNAME:clouddrive}
+    password: ${SPRING_DATASOURCE_PASSWORD:clouddrive}
+  flyway:
+    enabled: true
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+        jdbc:
+          time_zone: UTC
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+    elasticsearch:
+      repositories:
+        enabled: true
+  elasticsearch:
+    uris: ${ELASTICSEARCH_URIS:http://localhost:9200}
+  cache:
+    type: redis
+    redis:
+      time-to-live: 10m
+  servlet:
+    multipart:
+      max-file-size: ${MAX_FILE_SIZE:100MB}
+      max-request-size: ${MAX_REQUEST_SIZE:105MB}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,caches,loggers
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when_authorized
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+
+logging:
+  level:
+    com.clouddrive: ${APP_LOG_LEVEL:INFO}
+    org.springframework.security: WARN
+
+cloud-drive:
+  security:
+    jwt-secret: ${JWT_SECRET:V1Q3NVRuTW9kbF9EZXZfU2VjcmV0X0tleV9DaGFuZ2VfTWVfSW5fUHJvZHVjdGlvbg==}
+    access-token-ttl: ${ACCESS_TOKEN_TTL:15m}
+    refresh-token-ttl: ${REFRESH_TOKEN_TTL:7d}
+  storage:
+    bucket: ${AWS_S3_BUCKET:clouddrive-dev}
+    region: ${AWS_REGION:us-east-1}
+    endpoint: ${AWS_S3_ENDPOINT:}
+    path-style-access: ${AWS_S3_PATH_STYLE_ACCESS:false}
+  upload:
+    max-file-size: ${UPLOAD_MAX_FILE_SIZE_BYTES:104857600}
+    allowed-content-types:
+      - application/pdf
+      - image/png
+      - image/jpeg
+      - text/plain
+      - application/zip
+      - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+      - application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+  sharing:
+    public-link-ttl: ${PUBLIC_LINK_TTL:7d}
